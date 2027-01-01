@@ -8,7 +8,7 @@ jobs:
       - run: |
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 \
             -dynamiclib -fobjc-arc -framework Foundation -framework GameController \
-            Tweak.m -o SSKeys.dylib
+            tweak.m -o SSKeys.dylib
       - uses: actions/upload-artifact@v4
         with:
           name: SSKeys

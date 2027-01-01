@@ -123,13 +123,3 @@ __attribute__((constructor)) static void Init(void) {
         if (GCKeyboard.coalescedKeyboard) Attach(GCKeyboard.coalescedKeyboard);
     });
 }
-```[cite: 1]
-
-### Hinweis zum Tastaturlayout bei `Ö` und `Ä`
-* Je nach iPadOS- oder iOS-Layout-Erkennung kann `Ö` als `GCKeyCodeSemicolon` und `Ä` als `GCKeyCodeQuote` ankommen. Falls auf deinem Gerät stattdessen ein anderer `GCKeyCode` gesendet wird, kannst du dir im Code oder über `Documents/sskeys.log` den empfangenen `code` ausgeben lassen[cite: 1].
-* Nach dem Ersetzen von `Tweak.m` im GitHub-Repository musst du den Workflow neu ausführen, die neue `SSKeys.dylib` herunterladen und erneut in die `.ipa` einfügen und signieren[cite: 1, 2].
-
-<ElicitationsGroup message="Falls du noch etwas anpassen oder prüfen möchtest:">
-  <Elicitation label="Zusätzliche Tastenbelegung" query="Kannst du noch weitere Tasten wie Pause oder Hoverboard auf eine eigene Taste legen?"/>
-  <Elicitation label="Keycode per Log prüfen" query="Wie logge ich den genauen GCKeyCode von Ö und Ä in sskeys.log, falls eine Taste nicht reagiert?"/>
-</ElicitationsGroup>
