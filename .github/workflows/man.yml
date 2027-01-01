@@ -1,0 +1,19 @@
+name: Build dylib
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=14.0 \
+            -dynamiclib -fobjc-arc -framework Foundation -framework GameController \
+            Tweak.m -o SSKeys.dylib
+          test -s SSKeys.dylib
+      - uses: actions/upload-artifact@v4
+        id: upload-dylib
+        with:
+          name: SSKeys
+          path: SSKeys.dylib
+      - name: Link the dylib in the workflow summary
+        run: echo "[Download SSKeys.dylib](${{ steps.upload-dylib.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
