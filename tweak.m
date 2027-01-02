@@ -130,12 +130,25 @@ static void Suche(void) {
 }
 
 // Endbildschirm oder Hauptmenue: die erste passende Start-Funktion nehmen
-static void Start(void) {
-    if (Call("SYBO.Subway", "EndRunSlice", "HandlePlayButtonClicked", NULL)) return;
-    if (Call("SYBO.Subway", "SeasonPassEndRunSlice", "TryStartRun", NULL)) return;
-    if (Call("SYBO.Subway", "MainMenuSlice", "OnTapToPlayClicked", NULL)) return;
-    if (Call("SYBO.Subway", "MainMenuCitySlice", "TapToStartRun", NULL)) return;
-    Call("SYBO.Subway", "SeasonPassMainMenuSlice", "TapToStartRun", NULL);
+static BOOL Start(void) {
+    return Call("SYBO.Subway", "EndRunSlice", "HandlePlayButtonClicked", NULL) ||
+           Call("SYBO.Subway", "SeasonPassEndRunSlice", "TryStartRun", NULL) ||
+           Call("SYBO.Subway", "MainMenuSlice", "OnTapToPlayClicked", NULL) ||
+           Call("SYBO.Subway", "MainMenuCitySlice", "TapToStartRun", NULL) ||
+           Call("SYBO.Subway", "SeasonPassMainMenuSlice", "TapToStartRun", NULL);
+}
+
+// Nach dem Schliessen warten, bis der Endbildschirm da ist
+static void StartSpaeter(int versuche) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        if (!Start() && versuche > 1) StartSpaeter(versuche - 1);
+    });
+}
+
+static void Neustart(void) {
+    // "Weiter?"-Fenster: wie daneben tippen, es werden keine Schluessel benutzt
+    if (Call("SYBO.Subway", "RunReviveScreen", "UserClickOutside", NULL)) StartSpaeter(10);
+    else Start();
 }
 
 static void Attach(GCKeyboard *keyboard) {
@@ -148,7 +161,7 @@ static void Attach(GCKeyboard *keyboard) {
             static BOOL ready = NO;
             if (!ready && !(ready = LoadAPI())) return;
             if (code == GCKeyCodeKeyQ)
-                Start();
+                Neustart();
             else if (code == GCKeyCodeKeyE) Suche();
             else if (code == GCKeyCodeSemicolon) Send(1);      // links = ö
             else if (code == GCKeyCodeQuote) Send(2);     // rechts = ä
