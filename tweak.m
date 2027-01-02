@@ -115,7 +115,8 @@ static void Suche(void) {
             P k = getClass(image, c);
             const char *ns = classNs(k), *cn = className(k);
             if (strncmp(ns, "SYBO", 4)) continue;
-            BOOL alles = !strcmp(cn, "CoreRunnerManager") || !strcmp(cn, "RunnerStateMainMenu");
+            BOOL alles = !strcmp(cn, "CoreRunnerManager") || !strcmp(cn, "RunnerStateMainMenu") ||
+                         strcasestr(cn, "revive") || strcasestr(cn, "saveme") || strcasestr(cn, "continue");
             P iter = NULL, m;
             while ((m = il2cpp_class_get_methods(k, &iter))) {
                 const char *n = il2cpp_method_get_name(m);
