@@ -95,19 +95,18 @@ static void Send(int action) {
     Call("SYBO.RunnerCore.Character", "CharacterInputController", "OnInputAction", &action);
 }
 
-// Temporaer: schreibt passende Klassen/Methoden ins Log
-static BOOL Passt(const char *s) {
-    const char *w[] = {"cooldown", "startrun", "startgame", "taptoplay", "taptostart", "playbutton", "swipe", "touchinput"};
-    for (int i = 0; i < 8; i++) if (strcasestr(s, w[i])) return YES;
-    return NO;
-}
-
+// Temporaer: Methoden und Felder der Eingabe-Klassen ins Log schreiben
 static void Suche(void) {
     size_t (*classCount)(P) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class_count");
     P (*getClass)(P, size_t) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class");
     const char *(*className)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_name");
     const char *(*classNs)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_namespace");
-    if (!classCount || !getClass || !className || !classNs) { Log(@"Suche: Symbol fehlt"); return; }
+    P (*getFields)(P, P *) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_fields");
+    const char *(*fieldName)(P) = dlsym(RTLD_DEFAULT, "il2cpp_field_get_name");
+    if (!classCount || !getClass || !className || !classNs || !getFields || !fieldName) {
+        Log(@"Suche: Symbol fehlt");
+        return;
+    }
     Log(@"Suche Start");
     size_t count = 0;
     P *assemblies = il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
@@ -115,14 +114,16 @@ static void Suche(void) {
         P image = il2cpp_assembly_get_image(assemblies[i]);
         for (size_t c = 0; c < classCount(image); c++) {
             P k = getClass(image, c);
-            BOOL klassePasst = Passt(className(k));
-            P iter = NULL, m;
-            while ((m = il2cpp_class_get_methods(k, &iter))) {
-                const char *n = il2cpp_method_get_name(m);
-                if (klassePasst || Passt(n))
-                    Log([NSString stringWithFormat:@"%s.%s::%s (%u)", classNs(k), className(k), n,
-                         il2cpp_method_get_param_count(m)]);
-            }
+            const char *ns = classNs(k), *cn = className(k);
+            if (strncmp(ns, "SYBO", 4) || strstr(ns, "CrossPromo")) continue;
+            if (!strstr(ns, "Input") && !strstr(cn, "Input") && !strstr(cn, "Swipe")) continue;
+            Log([NSString stringWithFormat:@"== %s.%s", ns, cn]);
+            P iter = NULL, x;
+            while ((x = getFields(k, &iter))) Log([NSString stringWithFormat:@"F %s", fieldName(x)]);
+            iter = NULL;
+            while ((x = il2cpp_class_get_methods(k, &iter)))
+                Log([NSString stringWithFormat:@"M %s (%u)", il2cpp_method_get_name(x),
+                     il2cpp_method_get_param_count(x)]);
         }
     }
     Log(@"Suche Ende");
@@ -137,7 +138,9 @@ static void Attach(GCKeyboard *keyboard) {
         dispatch_async(dispatch_get_main_queue(), ^{
             static BOOL ready = NO;
             if (!ready && !(ready = LoadAPI())) return;
-            if (code == GCKeyCodeKeyQ) Suche();
+            if (code == GCKeyCodeKeyQ)
+                Call("SYBO.Subway", "BaseMainMenuSlice", "StartRun", NULL);   // Run starten
+            else if (code == GCKeyCodeKeyE) Suche();
             else if (code == GCKeyCodeSemicolon) Send(1);      // links = ö
             else if (code == GCKeyCodeQuote) Send(2);     // rechts = ä
             else if (code == GCKeyCodeKeyW) Send(3);      // springen = w
