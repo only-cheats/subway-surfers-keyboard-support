@@ -78,21 +78,77 @@ static P FindInstance(P klass) {
     return exc ? NULL : obj;
 }
 
-static void Call(const char *ns, const char *cls, const char *method, int *arg) {
+static BOOL Call(const char *ns, const char *cls, const char *method, int *arg) {
     P klass = FindClass(ns, cls);
     P obj = FindInstance(klass);
-    if (!obj) { Log([NSString stringWithFormat:@"Keine Instanz von %s (nicht im Lauf?)", cls]); return; }
+    if (!obj) { Log([NSString stringWithFormat:@"Keine Instanz von %s (nicht im Lauf?)", cls]); return NO; }
     P m = FindMethod(klass, method, arg ? 1 : 0, NULL);
-    if (!m) return;
+    if (!m) return NO;
     P args[1] = { arg };
     P exc = NULL;
     il2cpp_runtime_invoke(m, obj, arg ? args : NULL, &exc);
     if (exc) Log([NSString stringWithFormat:@"Exception in %s", method]);
+    return !exc;
 }
 
 // SYBO.Common.Input.InputAction
 static void Send(int action) {
     Call("SYBO.RunnerCore.Character", "CharacterInputController", "OnInputAction", &action);
+}
+
+// Temporaer: Funktionen zum Beenden eines Runs ins Log schreiben
+static void Suche(void) {
+    size_t (*classCount)(P) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class_count");
+    P (*getClass)(P, size_t) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class");
+    const char *(*className)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_name");
+    const char *(*classNs)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_namespace");
+    if (!classCount || !getClass || !className || !classNs) {
+        Log(@"Suche: Symbol fehlt");
+        return;
+    }
+    Log(@"Suche Start");
+    size_t count = 0;
+    P *assemblies = il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
+    for (size_t i = 0; i < count; i++) {
+        P image = il2cpp_assembly_get_image(assemblies[i]);
+        for (size_t c = 0; c < classCount(image); c++) {
+            P k = getClass(image, c);
+            const char *ns = classNs(k), *cn = className(k);
+            if (strncmp(ns, "SYBO", 4)) continue;
+            BOOL alles = !strcmp(cn, "CoreRunnerManager") || !strcmp(cn, "RunnerStateMainMenu") ||
+                         strcasestr(cn, "revive") || strcasestr(cn, "saveme") || strcasestr(cn, "continue");
+            P iter = NULL, m;
+            while ((m = il2cpp_class_get_methods(k, &iter))) {
+                const char *n = il2cpp_method_get_name(m);
+                if (alles || strcasestr(n, "restart") || strcasestr(n, "quitrun") || strcasestr(n, "endrun") ||
+                    strcasestr(n, "abandon") || strcasestr(n, "exitrun") || strcasestr(n, "gotomain"))
+                    Log([NSString stringWithFormat:@"%s.%s::%s (%u)", ns, cn, n, il2cpp_method_get_param_count(m)]);
+            }
+        }
+    }
+    Log(@"Suche Ende");
+}
+
+// Endbildschirm oder Hauptmenue: die erste passende Start-Funktion nehmen
+static BOOL Start(void) {
+    return Call("SYBO.Subway", "EndRunSlice", "HandlePlayButtonClicked", NULL) ||
+           Call("SYBO.Subway", "SeasonPassEndRunSlice", "TryStartRun", NULL) ||
+           Call("SYBO.Subway", "MainMenuSlice", "OnTapToPlayClicked", NULL) ||
+           Call("SYBO.Subway", "MainMenuCitySlice", "TapToStartRun", NULL) ||
+           Call("SYBO.Subway", "SeasonPassMainMenuSlice", "TapToStartRun", NULL);
+}
+
+// Nach dem Schliessen warten, bis der Endbildschirm da ist
+static void StartSpaeter(int versuche) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        if (!Start() && versuche > 1) StartSpaeter(versuche - 1);
+    });
+}
+
+static void Neustart(void) {
+    // "Weiter?"-Fenster: wie daneben tippen, es werden keine Schluessel benutzt
+    if (Call("SYBO.Subway", "RunReviveScreen", "UserClickOutside", NULL)) StartSpaeter(10);
+    else Start();
 }
 
 static void Attach(GCKeyboard *keyboard) {
@@ -104,7 +160,10 @@ static void Attach(GCKeyboard *keyboard) {
         dispatch_async(dispatch_get_main_queue(), ^{
             static BOOL ready = NO;
             if (!ready && !(ready = LoadAPI())) return;
-            if (code == GCKeyCodeSemicolon) Send(1);      // links = ö
+            if (code == GCKeyCodeKeyQ)
+                Neustart();
+            else if (code == GCKeyCodeKeyE) Suche();
+            else if (code == GCKeyCodeSemicolon) Send(1);      // links = ö
             else if (code == GCKeyCodeQuote) Send(2);     // rechts = ä
             else if (code == GCKeyCodeKeyW) Send(3);      // springen = w
             else if (code == GCKeyCodeKeyS) Send(4);      // ducken = s
@@ -123,13 +182,3 @@ __attribute__((constructor)) static void Init(void) {
         if (GCKeyboard.coalescedKeyboard) Attach(GCKeyboard.coalescedKeyboard);
     });
 }
-```[cite: 1]
-
-### Hinweis zum Tastaturlayout bei `Ö` und `Ä`
-* Je nach iPadOS- oder iOS-Layout-Erkennung kann `Ö` als `GCKeyCodeSemicolon` und `Ä` als `GCKeyCodeQuote` ankommen. Falls auf deinem Gerät stattdessen ein anderer `GCKeyCode` gesendet wird, kannst du dir im Code oder über `Documents/sskeys.log` den empfangenen `code` ausgeben lassen[cite: 1].
-* Nach dem Ersetzen von `Tweak.m` im GitHub-Repository musst du den Workflow neu ausführen, die neue `SSKeys.dylib` herunterladen und erneut in die `.ipa` einfügen und signieren[cite: 1, 2].
-
-<ElicitationsGroup message="Falls du noch etwas anpassen oder prüfen möchtest:">
-  <Elicitation label="Zusätzliche Tastenbelegung" query="Kannst du noch weitere Tasten wie Pause oder Hoverboard auf eine eigene Taste legen?"/>
-  <Elicitation label="Keycode per Log prüfen" query="Wie logge ich den genauen GCKeyCode von Ö und Ä in sskeys.log, falls eine Taste nicht reagiert?"/>
-</ElicitationsGroup>
