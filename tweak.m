@@ -78,16 +78,17 @@ static P FindInstance(P klass) {
     return exc ? NULL : obj;
 }
 
-static void Call(const char *ns, const char *cls, const char *method, int *arg) {
+static BOOL Call(const char *ns, const char *cls, const char *method, int *arg) {
     P klass = FindClass(ns, cls);
     P obj = FindInstance(klass);
-    if (!obj) { Log([NSString stringWithFormat:@"Keine Instanz von %s (nicht im Lauf?)", cls]); return; }
+    if (!obj) { Log([NSString stringWithFormat:@"Keine Instanz von %s (nicht im Lauf?)", cls]); return NO; }
     P m = FindMethod(klass, method, arg ? 1 : 0, NULL);
-    if (!m) return;
+    if (!m) return NO;
     P args[1] = { arg };
     P exc = NULL;
     il2cpp_runtime_invoke(m, obj, arg ? args : NULL, &exc);
     if (exc) Log([NSString stringWithFormat:@"Exception in %s", method]);
+    return !exc;
 }
 
 // SYBO.Common.Input.InputAction
@@ -95,15 +96,13 @@ static void Send(int action) {
     Call("SYBO.RunnerCore.Character", "CharacterInputController", "OnInputAction", &action);
 }
 
-// Temporaer: Methoden und Felder der Eingabe-Klassen ins Log schreiben
+// Temporaer: Funktionen zum Beenden eines Runs ins Log schreiben
 static void Suche(void) {
     size_t (*classCount)(P) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class_count");
     P (*getClass)(P, size_t) = dlsym(RTLD_DEFAULT, "il2cpp_image_get_class");
     const char *(*className)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_name");
     const char *(*classNs)(P) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_namespace");
-    P (*getFields)(P, P *) = dlsym(RTLD_DEFAULT, "il2cpp_class_get_fields");
-    const char *(*fieldName)(P) = dlsym(RTLD_DEFAULT, "il2cpp_field_get_name");
-    if (!classCount || !getClass || !className || !classNs || !getFields || !fieldName) {
+    if (!classCount || !getClass || !className || !classNs) {
         Log(@"Suche: Symbol fehlt");
         return;
     }
@@ -115,18 +114,27 @@ static void Suche(void) {
         for (size_t c = 0; c < classCount(image); c++) {
             P k = getClass(image, c);
             const char *ns = classNs(k), *cn = className(k);
-            if (strncmp(ns, "SYBO", 4) || strstr(ns, "CrossPromo")) continue;
-            if (!strstr(ns, "Input") && !strstr(cn, "Input") && !strstr(cn, "Swipe")) continue;
-            Log([NSString stringWithFormat:@"== %s.%s", ns, cn]);
-            P iter = NULL, x;
-            while ((x = getFields(k, &iter))) Log([NSString stringWithFormat:@"F %s", fieldName(x)]);
-            iter = NULL;
-            while ((x = il2cpp_class_get_methods(k, &iter)))
-                Log([NSString stringWithFormat:@"M %s (%u)", il2cpp_method_get_name(x),
-                     il2cpp_method_get_param_count(x)]);
+            if (strncmp(ns, "SYBO", 4)) continue;
+            BOOL alles = !strcmp(cn, "CoreRunnerManager") || !strcmp(cn, "RunnerStateMainMenu");
+            P iter = NULL, m;
+            while ((m = il2cpp_class_get_methods(k, &iter))) {
+                const char *n = il2cpp_method_get_name(m);
+                if (alles || strcasestr(n, "restart") || strcasestr(n, "quitrun") || strcasestr(n, "endrun") ||
+                    strcasestr(n, "abandon") || strcasestr(n, "exitrun") || strcasestr(n, "gotomain"))
+                    Log([NSString stringWithFormat:@"%s.%s::%s (%u)", ns, cn, n, il2cpp_method_get_param_count(m)]);
+            }
         }
     }
     Log(@"Suche Ende");
+}
+
+// Endbildschirm oder Hauptmenue: die erste passende Start-Funktion nehmen
+static void Start(void) {
+    if (Call("SYBO.Subway", "EndRunSlice", "HandlePlayButtonClicked", NULL)) return;
+    if (Call("SYBO.Subway", "SeasonPassEndRunSlice", "TryStartRun", NULL)) return;
+    if (Call("SYBO.Subway", "MainMenuSlice", "OnTapToPlayClicked", NULL)) return;
+    if (Call("SYBO.Subway", "MainMenuCitySlice", "TapToStartRun", NULL)) return;
+    Call("SYBO.Subway", "SeasonPassMainMenuSlice", "TapToStartRun", NULL);
 }
 
 static void Attach(GCKeyboard *keyboard) {
@@ -139,7 +147,7 @@ static void Attach(GCKeyboard *keyboard) {
             static BOOL ready = NO;
             if (!ready && !(ready = LoadAPI())) return;
             if (code == GCKeyCodeKeyQ)
-                Call("SYBO.Subway", "BaseMainMenuSlice", "StartRun", NULL);   // Run starten
+                Start();
             else if (code == GCKeyCodeKeyE) Suche();
             else if (code == GCKeyCodeSemicolon) Send(1);      // links = ö
             else if (code == GCKeyCodeQuote) Send(2);     // rechts = ä
